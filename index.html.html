@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Party Playlist</title>
+<style>
+:root{--bg:#f6f4ff;--card:#fff;--ink:#1c1a2e;--mute:#6b6880;--line:#e4e0f5;--acc:#7c4dff;--acc2:#ff4d8d}
+@media (prefers-color-scheme:dark){:root{--bg:#12101f;--card:#1c1930;--ink:#f1eefc;--mute:#9b97b8;--line:#2e2a4a}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Gujarati",sans-serif;line-height:1.45}
+.wrap{max-width:640px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:26px;margin:8px 0 4px;background:linear-gradient(90deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+p.sub{color:var(--mute);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px;outline:none}
+input:focus{border-color:var(--acc)}
+button,a.btn{border:0;border-radius:12px;padding:12px 16px;font-size:15px;font-weight:600;cursor:pointer;background:linear-gradient(90deg,var(--acc),var(--acc2));color:#fff;text-decoration:none;display:inline-block;text-align:center}
+button.ghost,a.btn.ghost{background:transparent;color:var(--ink);border:1px solid var(--line)}
+button:disabled{opacity:.5;cursor:default}
+.row{display:flex;gap:8px;margin-top:10px}.row>input{flex:1}
+.code{font-size:22px;letter-spacing:3px;font-weight:700}
+.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.muted{color:var(--mute);font-size:13px}
+.err{color:#e5484d;font-size:14px;margin-top:8px;min-height:1em}
+#player iframe,#player .yt{width:100%;aspect-ratio:16/9;border:0;border-radius:12px;background:#000}
+.now{font-weight:700;margin:0 0 10px}
+.ctrl{display:flex;gap:8px;margin-top:10px}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:10px;padding:10px;border-radius:12px;border:1px solid transparent;cursor:pointer}
+li:hover{background:var(--bg)}
+li.cur{border-color:var(--acc);background:var(--bg)}
+li .n{width:22px;text-align:center;color:var(--mute);font-size:13px}
+li .t{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+li .b{font-size:12px;color:var(--mute)}
+li .x{background:transparent;color:var(--mute);padding:4px 8px;font-size:16px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Party Playlist</h1>
+  <p class="sub">Same code, same playlist. No login needed.</p>
+
+  <section id="join" class="card">
+    <label class="muted" for="nameIn">Your name</label>
+    <input id="nameIn" placeholder="e.g. Manish" maxlength="30" autocomplete="off">
+    <label class="muted" for="codeIn" style="display:block;margin-top:12px">Room code</label>
+    <div class="row">
+      <input id="codeIn" placeholder="e.g. RAJKOT24" maxlength="20" autocapitalize="characters" autocomplete="off">
+      <button id="joinBtn">Join</button>
+    </div>
+    <div class="row"><button class="ghost" id="rndBtn" style="width:100%">Make a new room</button></div>
+    <div class="err" id="joinErr"></div>
+  </section>
+
+  <section id="room" hidden>
+    <div class="card top">
+      <div><div class="muted">Room code</div><div class="code" id="codeShow"></div></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button id="inviteBtn">Invite</button>
+        <a class="btn ghost" id="waBtn" target="_blank" rel="noopener">WhatsApp</a>
+        <button class="ghost" id="leaveBtn">Leave</button>
+      </div>
+    </div>
+    <div class="muted" id="status" style="margin:-6px 0 10px"></div>
+
+    <div class="card">
+      <input id="urlIn" placeholder="Paste any song link (YouTube, mp3, mp4…)" autocomplete="off">
+      <div class="row">
+        <input id="titleIn" placeholder="Song name (optional)" maxlength="80">
+        <button id="addBtn">Add</button>
+      </div>
+      <div class="err" id="addErr"></div>
+    </div>
+
+    <div class="card">
+      <div id="startBox"><button id="startBtn" style="width:100%">▶ Start listening</button>
+        <div class="muted" style="margin-top:8px">Your browser needs one tap before it can play sound.</div></div>
+      <div id="playBox" hidden>
+        <p class="now" id="nowTitle"></p>
+        <div id="player"></div>
+        <div class="ctrl"><button class="ghost" id="prevBtn">⏮ Previous</button><button id="nextBtn">Next ⏭</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="muted" id="count" style="margin-bottom:6px"></div>
+      <ul id="list"></ul>
+      <div class="muted" id="empty">No songs yet. Add the first one above.</div>
+    </div>
+  </section>
+</div>
+
+<script>
+const NTFY = "https://ntfy.sh/";
+const $ = s => document.querySelector(s);
+const lsGet = k => { try{ return localStorage.getItem(k); }catch(e){ return null; } };
+const lsSet = (k,v) => { try{ localStorage.setItem(k,v); }catch(e){} };
+
+let code = "", es = null, seen = new Set(), songs = new Map(), nowId = null;
+let started = false, shown = null, ytReady = false, ytp = null, ensuring = false;
+let me = lsGet("pp_name") || "";
+
+const clean = c => (c||"").toUpperCase().replace(/[^A-Z0-9-]/g,"").slice(0,20);
+const topic = () => "ppl-" + code.toLowerCase();
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6);
+const list = () => Array.from(songs.values());
+const cur = () => songs.get(nowId) || null;
+const isPh = s => false;
+
+function ytId(u){
+  try{
+    const x = new URL(u), h = x.hostname.replace(/^(www|m|music)\./,"");
+    let id = null;
+    if(h==="youtu.be") id = x.pathname.slice(1).split("/")[0];
+    else if(h==="youtube.com"||h==="youtube-nocookie.com"){
+      if(x.pathname==="/watch") id = x.searchParams.get("v");
+      else { const m = x.pathname.match(/^\/(shorts|embed|live)\/([\w-]{11})/); if(m) id = m[2]; }
+    }
+    return id && /^[\w-]{11}$/.test(id) ? id : null;
+  }catch(e){ return null; }
+}
+function ytList(u){
+  try{
+    const x = new URL(u), h = x.hostname.replace(/^(www|m|music)\./,"");
+    const l = x.searchParams.get("list");
+    if(h==="youtube.com" && x.pathname==="/playlist" && l && /^[\w-]{10,60}$/.test(l)) return l;
+  }catch(e){}
+  return null;
+}
+function niceName(u){
+  try{ const p = decodeURIComponent(new URL(u).pathname.split("/").pop()||""); return p.replace(/\.[^.]+$/,"").replace(/[_+-]+/g," ").trim() || u; }catch(e){ return u; }
+}
+async function ytTitle(url){
+  for(const base of ["https://www.youtube.com/oembed?format=json&url=","https://noembed.com/embed?url="]){
+    try{
+      const c = new AbortController(), t = setTimeout(()=>c.abort(), 3000);
+      const r = await fetch(base + encodeURIComponent(url), {signal:c.signal}); clearTimeout(t);
+      const j = await r.json(); if(j && j.title) return String(j.title).slice(0,120);
+    }catch(e){}
+  }
+  return "";
+}
+
+/* ---------- messages (ntfy.sh topic = room) ---------- */
+function apply(m){
+  if(m.t==="add") songs.set(m.id, m);
+  else if(m.t==="del") songs.delete(m.id);
+  else if(m.t==="ren"){ const s = songs.get(m.id); if(s) s.title = String(m.title||"").slice(0,120); }
+  else if(m.t==="now") nowId = m.id;
+}
+async function post(m){
+  try{
+    const r = await fetch(NTFY + topic(), {method:"POST", body:JSON.stringify(m)});
+    if(!r.ok) throw new Error("bad");
+    return true;
+  }catch(e){ $("#addErr").textContent = "Couldn’t send. Check your internet and try again."; return false; }
+}
+function connect(){
+  es = new EventSource(NTFY + topic() + "/sse?since=all");
+  let opened = false;
+  es.onopen = ()=>{ opened = true; $("#status").textContent = ""; };
+  es.onerror = ()=>{ $("#status").textContent = "Reconnecting…"; };
+  setTimeout(()=>{ if(!opened) $("#status").textContent = "Can’t reach the server. Open this page from your own website link (not inside Claude, not as a local file)."; }, 8000);
+  es.onmessage = ev=>{
+    let d; try{ d = JSON.parse(ev.data); }catch(e){ return; }
+    if(d.event!=="message" || seen.has(d.id)) return;
+    seen.add(d.id);
+    let m; try{ m = JSON.parse(d.message); }catch(e){ return; }
+    if(!m || !m.t) return;
+    apply(m); render(); ensureNow();
+  };
+}
+function ensureNow(){
+  if(ensuring || !songs.size) return;
+  if(nowId && songs.has(nowId)) return;
+  ensuring = true;
+  setTimeout(()=>{
+    ensuring = false;
+    if(songs.size && !(nowId && songs.has(nowId))) post({t:"now", id:list()[0].id});
+  }, 400 + Math.random()*1200);
+}
+function step(dir, delayed){
+  const l = list(); if(!l.length) return;
+  const i = l.findIndex(s=>s.id===nowId);
+  const n = l[(i + dir + l.length) % l.length];
+  if(delayed){
+    const before = nowId;
+    setTimeout(()=>{ if(nowId===before) post({t:"now", id:n.id}); }, Math.random()*1200);
+  } else post({t:"now", id:n.id});
+}
+
+/* ---------- join / leave / invite ---------- */
+function join(c){
+  const name = $("#nameIn").value.trim();
+  c = clean(c);
+  if(!name){ $("#joinErr").textContent = "Please type your name."; return; }
+  if(c.length<3){ $("#joinErr").textContent = "Code needs at least 3 letters or numbers."; return; }
+  me = name.slice(0,30); lsSet("pp_name", me);
+  leave(true);
+  code = c; $("#joinErr").textContent = "";
+  $("#codeShow").textContent = code;
+  $("#join").hidden = true; $("#room").hidden = false;
+  try{ location.hash = code; }catch(e){}
+  connect(); render();
+}
+function leave(silent){
+  if(es) es.close(); es = null;
+  seen = new Set(); songs = new Map(); nowId = null; shown = null; started = false;
+  if(ytp){ try{ ytp.destroy(); }catch(e){} ytp = null; }
+  $("#player").textContent = ""; $("#startBox").hidden = false; $("#playBox").hidden = true;
+  if(!silent){
+    code = ""; $("#room").hidden = true; $("#join").hidden = false;
+    try{ history.replaceState(null,"",location.pathname+location.search); }catch(e){}
+  }
+}
+const inviteLink = () => location.href.split("#")[0] + "#" + code;
+const inviteText = () => "Join my playlist 🎵\nOpen: " + inviteLink() + "\nRoom code: " + code;
+
+/* ---------- add / rename / remove ---------- */
+async function addSong(){
+  const url = $("#urlIn").value.trim(), typed = $("#titleIn").value.trim(), err = $("#addErr");
+  err.textContent = ""; if(!url) return;
+  if(!/^https:\/\/\S+$/i.test(url)){ err.textContent = "Paste a full link starting with https://"; return; }
+  const vid = ytId(url), lst = vid ? null : ytList(url);
+  $("#addBtn").disabled = true;
+  let title = typed;
+  if(!title && vid) title = "YouTube song " + vid;      // real name is filled in by a hidden player
+  if(!title && lst) title = "YouTube playlist";
+  if(!title) title = niceName(url);
+  const ok = await post({
+    t:"add", id:uid(), kind: vid ? "yt" : lst ? "ytlist" : "media", vid: vid||"", list: lst||"",
+    url: (vid||lst) ? "" : url, media: /\.(mp3|m4a|ogg|wav|aac|flac)(\?|$)/i.test(url) ? "audio" : "video",
+    title, by: me
+  });
+  if(ok){ $("#urlIn").value = ""; $("#titleIn").value = ""; }
+  $("#addBtn").disabled = false;
+}
+function renameSong(s){
+  const li = Array.from($("#list").children)[list().findIndex(x=>x.id===s.id)]; if(!li) return;
+  const t = li.querySelector(".t"); t.textContent = "";
+  const inp = document.createElement("input"); inp.value = String(s.title||""); inp.maxLength = 120;
+  inp.onclick = ev=>ev.stopPropagation();
+  const save = ()=>{ const v = inp.value.trim(); if(v && v!==s.title) post({t:"ren", id:s.id, title:v}); else render(); };
+  inp.onkeydown = ev=>{ if(ev.key==="Enter") save(); if(ev.key==="Escape") render(); };
+  inp.onblur = save;
+  t.append(inp); inp.focus();
+}
+
+/* ---------- rendering ---------- */
+/* fills missing YouTube names by asking a hidden YouTube player (one song at a time) */
+const triedT = {}; let fillingT = false;
+function fillTitles(){
+  if(fillingT || !ytReady) return;
+  const s = list().find(x=>x.kind==="yt" && /^YouTube song /.test(x.title||"") && !triedT[x.id]);
+  if(!s) return;
+  fillingT = true; triedT[s.id] = 1;
+  const host = document.createElement("div");
+  host.style.cssText = "position:fixed;left:-9999px;top:0;width:220px;height:220px";
+  const d = document.createElement("div"); host.append(d); document.body.append(host);
+  let p = null, over = false, tm = 0;
+  const done = ()=>{ if(over) return; over = true; clearTimeout(tm); try{ p.destroy(); }catch(e){} host.remove(); fillingT = false; fillTitles(); };
+  const grab = ()=>{
+    try{
+      const t = p.getVideoData().title;
+      if(t){
+        setTimeout(()=>{ const cs = songs.get(s.id); if(cs && /^YouTube song /.test(cs.title||"")) post({t:"ren", id:s.id, title:String(t).slice(0,120)}); }, Math.random()*3000);
+        done();
+      }
+    }catch(e){}
+  };
+  tm = setTimeout(done, 9000);
+  p = new YT.Player(d, {width:"220", height:"220", videoId:s.vid, playerVars:{playsinline:1}, events:{
+    onReady: ev=>{ try{ ev.target.mute(); }catch(e){} setTimeout(grab, 700); setTimeout(grab, 2500); },
+    onStateChange: ()=>grab(),
+    onError: ()=>done()
+  }});
+}
+function render(){
+  const ul = $("#list"); ul.textContent = "";
+  const l = list();
+  $("#empty").hidden = l.length>0;
+  $("#count").textContent = l.length ? l.length+" song"+(l.length>1?"s":"")+" in the queue" : "";
+  l.forEach((s,i)=>{
+    const li = document.createElement("li"); if(s.id===nowId) li.className = "cur";
+    const n = document.createElement("span"); n.className = "n"; n.textContent = s.id===nowId ? "▶" : String(i+1);
+    const t = document.createElement("span"); t.className = "t"; t.textContent = /^YouTube song /.test(s.title||"") ? "Loading name… (or tap ✎ to type it)" : String(s.title||"");
+    const b = document.createElement("div"); b.className = "b"; b.textContent = "Added by " + (s.by || "Someone"); t.append(b);
+    const e = document.createElement("button"); e.className = "x"; e.textContent = "✎"; e.title = "Rename";
+    e.onclick = ev=>{ ev.stopPropagation(); renameSong(s); };
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "✕"; x.title = "Remove";
+    x.onclick = ev=>{ ev.stopPropagation(); post({t:"del", id:s.id}); };
+    li.onclick = ()=>post({t:"now", id:s.id});
+    li.append(n,t,e,x); ul.append(li);
+  });
+  syncPlayer(); fillTitles();
+}
+function syncPlayer(){
+  const c = cur();
+  $("#startBox").hidden = started; $("#playBox").hidden = !started;
+  if(!started) return;
+  if(!c){ $("#player").textContent = ""; shown = null; $("#nowTitle").textContent = "Nothing playing"; return; }
+  $("#nowTitle").textContent = String(c.title||"") + " · added by " + (c.by || "Someone");
+  if(shown===c.id) return;
+  const box = $("#player");
+  if(c.kind==="yt" || c.kind==="ytlist"){
+    if(!ytReady) return;                      // retried when the YouTube API loads
+    shown = c.id; box.textContent = "";
+    if(ytp){ try{ ytp.destroy(); }catch(e){} ytp = null; }
+    const d = document.createElement("div"); box.append(d);
+    const vars = {autoplay:1, playsinline:1, rel:0};
+    const opts = {width:"100%", height:"360", playerVars:vars, events:{
+      onReady: ev=>{ try{ ev.target.playVideo(); }catch(e){} },
+      onStateChange: ev=>{
+        if(ev.data!==0) return;
+        if(c.kind==="ytlist"){ try{ const pl = ytp.getPlaylist()||[]; if(ytp.getPlaylistIndex() < pl.length-1) return; }catch(e){} }
+        if(cur() && cur().id===c.id) step(1, true);
+      },
+      onError: ()=>{ $("#nowTitle").textContent = String(c.title||"") + " — can’t play this video, skipping…"; setTimeout(()=>{ if(cur() && cur().id===c.id) step(1, true); }, 2500); }
+    }};
+    if(c.kind==="ytlist"){ vars.listType = "playlist"; vars.list = c.list; } else opts.videoId = c.vid;
+    ytp = new YT.Player(d, opts);
+    try{ const f = ytp.getIframe(); f.style.width = "100%"; f.style.height = "auto"; f.style.aspectRatio = "16/9"; f.style.borderRadius = "12px"; }catch(e){}
+    return;
+  }
+  shown = c.id; box.textContent = "";
+  if(ytp){ try{ ytp.destroy(); }catch(e){} ytp = null; }
+  if(/^https:\/\//.test(c.url||"")){
+    const a = document.createElement(c.media==="audio" ? "audio" : "video");
+    a.controls = true; a.autoplay = true; a.playsInline = true; a.src = c.url;
+    a.style.cssText = c.media==="audio" ? "width:100%" : "width:100%;max-height:60vh;border-radius:12px;background:#000";
+    a.onended = ()=>{ if(cur() && cur().id===c.id) step(1, true); };
+    a.onerror = ()=>{ $("#nowTitle").textContent = String(c.title||"") + " — can’t play this link, tap Next"; };
+    box.append(a);
+  }
+}
+window.onYouTubeIframeAPIReady = ()=>{ ytReady = true; syncPlayer(); fillTitles(); };
+{ const s = document.createElement("script"); s.src = "https://www.youtube.com/iframe_api"; document.head.append(s); }
+
+/* ---------- wiring ---------- */
+$("#joinBtn").onclick = ()=>join($("#codeIn").value);
+$("#codeIn").addEventListener("keydown", e=>{ if(e.key==="Enter") join($("#codeIn").value); });
+$("#rndBtn").onclick = ()=>{
+  const ch = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; let c = "";
+  for(let i=0;i<8;i++) c += ch[Math.floor(Math.random()*ch.length)];
+  $("#codeIn").value = c; join(c);
+};
+$("#leaveBtn").onclick = ()=>leave(false);
+$("#inviteBtn").onclick = async ()=>{
+  const text = inviteText(), btn = $("#inviteBtn");
+  if(navigator.share){
+    try{ await navigator.share({title:"Party Playlist", text}); return; }
+    catch(e){ if(e && e.name==="AbortError") return; }
+  }
+  try{ await navigator.clipboard.writeText(text); btn.textContent = "Copied ✓"; }
+  catch(e){ btn.textContent = "Code: "+code; }
+  setTimeout(()=>{ btn.textContent = "Invite"; }, 2000);
+};
+$("#waBtn").onclick = ()=>{ $("#waBtn").href = "https://wa.me/?text=" + encodeURIComponent(inviteText()); };
+$("#addBtn").onclick = addSong;
+$("#urlIn").addEventListener("keydown", e=>{ if(e.key==="Enter") addSong(); });
+$("#startBtn").onclick = ()=>{ started = true; shown = null; render(); };
+$("#nextBtn").onclick = ()=>step(1, false);
+$("#prevBtn").onclick = ()=>step(-1, false);
+window.addEventListener("hashchange", ()=>{ const c = clean(location.hash.slice(1)); if(c && c!==code && me){ $("#nameIn").value = me; join(c); } });
+
+$("#nameIn").value = me;
+{ const c = clean(location.hash.slice(1)); if(c){ $("#codeIn").value = c; if(me) join(c); } }
+</script>
+</body>
+</html>
